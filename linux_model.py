@@ -1,7 +1,7 @@
 import json,torch
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from transformers import AutoModelForCausalLM, AutoTokenizer
-name='Qwen/Qwen2.5-1.5B-Instruct'
+name='Qwen/Qwen3-4B-Instruct-2507'
 torch.set_num_threads(3)
 tok=AutoTokenizer.from_pretrained(name)
 model=AutoModelForCausalLM.from_pretrained(name,torch_dtype=torch.bfloat16).eval()
