@@ -1,4 +1,5 @@
 data:
+  view: shop_judge.py:episode
   tasks: data/webshop/tasks
   train: data/webshop/train.txt  # empty, evaluation only
   test: data/webshop/test.txt
@@ -11,7 +12,6 @@ agent:
   params:
     prompt: shop.md
     prepare: client/hooks.py:prepare
-    collect: client/hooks.py:collect
 environment:
   read: [shop.md, client, runtime/public]
   network: no-network

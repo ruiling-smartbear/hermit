@@ -22,9 +22,13 @@ def score(task, output):
                           "reference": reference, "candidate": candidate}, ensure_ascii=False)
     binding = resolve(os.environ["WEB_JUDGE_MODEL"], registry())
     client = ChatClient.from_spec(binding.spec(), max_retries=0, timeout=120)
-    result = Direct({}, client).run([{"role": "system", "content": RULES},
-                                     {"role": "user", "content": content}])
-    verdict = result.reply.strip().upper()
+    try:
+        result = Direct({}, client).run([{"role": "system", "content": RULES},
+                                         {"role": "user", "content": content}])
+        verdict = result.reply.strip().upper()
+    except Exception as exc:
+        # HTTP errors can echo the entire request, including the reference.
+        raise RuntimeError(f"web judge request failed ({type(exc).__name__})") from None
     if verdict not in ("YES", "NO"):
         raise ValueError("web judge returned an invalid verdict")
     return {"score": float(verdict == "YES"), "feedback": "correct" if verdict == "YES" else "incorrect"}

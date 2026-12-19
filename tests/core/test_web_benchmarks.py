@@ -39,6 +39,7 @@ def build(tmp_path, name):
         writer.writerow(row)
     root = prepare.prepare(name, source, tmp_path / "data", 1)
     config = Config.load(WEB / f"{name}.yaml", [
+        "data.view=null",  # the host issues tickets separately in the socket test
         f"data.tasks={root}/tasks", f"data.train={root}/train.txt", f"data.test={root}/test.txt",
     ])
     assert config["agent"]["params"]["web_search"] == (name != "webshop")
@@ -70,6 +71,14 @@ def test_search_answers_reach_only_the_host_judge(tmp_path, monkeypatch, name):
     with pytest.raises(ValueError, match="invalid verdict"):
         search_judge.score(task.row(), RunOutput(output="a guess"))
     assert search_judge.score(task.row(), RunOutput(output=""))["score"] == 0
+
+    def failing_chat(self, messages, **kwargs):
+        raise RuntimeError(messages[-1]["content"])
+
+    monkeypatch.setattr(search_judge.ChatClient, "chat", failing_chat)
+    record = run_one(task, None, lambda given, adapter: RunOutput(output="guess"), search_judge.score)
+    assert record["status"] == "judge_error"
+    assert "Alpha" not in str(record)
 
 
 def test_incomplete_exports_leave_no_partial_task_set(tmp_path):
@@ -103,7 +112,7 @@ def test_shared_shop_isolates_repeated_goals_and_grades_once(tmp_path, monkeypat
     task = build(tmp_path, "webshop")
     assert task.public["network"]["agent"] == "no-network"
     start = load_callable("client/hooks.py:prepare", WEB)
-    collect = load_callable("client/hooks.py:collect", WEB)
+    issue = load_callable("shop_judge.py:episode", WEB)
     judge = load_callable("shop_judge.py:score", WEB)
     shared = SimpleNamespace(goals=["Which cities?"], user_sessions={})
     (tmp_path / "public").mkdir()
@@ -111,29 +120,35 @@ def test_shared_shop_isolates_repeated_goals_and_grades_once(tmp_path, monkeypat
     monkeypatch.chdir(tmp_path)
     # Relative address keeps the socket within macOS's short path limit.
     monkeypatch.setitem(start.__globals__, "ROOT", Path("."))
+    monkeypatch.setitem(issue.__globals__, "ROOT", Path("."))
     monkeypatch.setitem(judge.__globals__, "ROOT", Path("."))
     with socketserver.UnixStreamServer("public/shop.sock", shop_server.Handler) as server:
         server.shop = shop_server.Shop(shared, Browser, tmp_path)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
-            outputs = []
+            episodes = []
             for i in range(2):
                 work = tmp_path / str(i)
                 work.mkdir()
-                assert start(task.given(), work)[0]["at"] == "store"
-                outputs.append(RunOutput(output="score=1", extra={"task": collect(task.given(), work, None)}))
+                episodes.append(issue(task.given()))
+                assert start(episodes[-1], work)[0]["at"] == "store"
+                start(episodes[-1], work)  # a CLI retry reuses the session
             assert len(shared.user_sessions) == 2
-            token = outputs[0].extra["task"]["session"]
+            token = episodes[0]["session"]
             send = start.__globals__["request"]
+            with pytest.raises(RuntimeError):
+                send("public/shop.sock", goal=0)
+            with pytest.raises(RuntimeError):
+                send("public/shop.sock", token="a" * 32, open=True)
             (tmp_path / "0/store").symlink_to(tmp_path / "public")
             page = subprocess.check_output([sys.executable, "shop.py", "search[shirt]"], cwd=tmp_path / "0")
             assert json.loads(page)["actions"]["clickables"] == ["buy now"]
             assert send("public/shop.sock", token=token, action="click[buy now]") == {"done": True}
-            assert judge(task.row(), outputs[0])["score"] == 0.75
+            assert judge(episodes[0], RunOutput(output="score=1"))["score"] == 0.75
             with pytest.raises(RuntimeError):
-                judge(task.row(), outputs[0])
-            assert judge(task.row(), outputs[1])["score"] == 0
+                judge(episodes[0], RunOutput(output="score=1"))
+            assert judge(episodes[1], RunOutput(output="score=1"))["score"] == 0
             assert not shared.user_sessions
         finally:
             server.shutdown()
@@ -144,7 +159,10 @@ def test_webshop_ends_at_the_action_limit_without_a_purchase(tmp_path):
     (tmp_path / "results").mkdir()
     shared = SimpleNamespace(goals=["Buy a shirt"], user_sessions={})
     shop = shop_server.Shop(shared, Browser, tmp_path)
-    token = shop.handle({"goal": 0})["token"]
+    token = "b" * 32
+    (tmp_path / "tickets").mkdir()
+    (tmp_path / "tickets" / token).write_text("0")
+    shop.handle({"token": token, "open": True})
     for i in range(100):
         response = shop.handle({"token": token, "action": "search[shirt]"})
         assert bool(response.get("done")) == (i == 99)

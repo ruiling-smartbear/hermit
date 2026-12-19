@@ -2,7 +2,8 @@
 import csv
 import json
 from pathlib import Path
-import secrets
+import random
+import re
 import socketserver
 import time
 
@@ -25,20 +26,23 @@ class Shop:
         for key, (_, started, _, _) in list(self.sessions.items()):
             if now - started > 1200:
                 self.close(key)
-        if "goal" in message:
-            goal = message["goal"]
-            if type(goal) is not int or not 0 <= goal < min(500, len(self.shared.goals)):
-                raise ValueError("unknown goal")
+        token = message["token"]
+        if not re.fullmatch("[0-9a-f]{32}", token):
+            raise ValueError("invalid session")
+        if message.get("open"):
+            if token in self.sessions:  # CLI retry, keep the same browser and action count
+                return {"instruction": self.sessions[token][0].instruction_text.strip()}
+            ticket = self.root / "tickets" / token
+            goal = int(ticket.read_text())
             if len(self.sessions) >= 64:
                 raise RuntimeError("session capacity reached")
-            token = secrets.token_hex(16)
+            ticket.unlink()
             env = self.factory(server=self.shared, observation_mode="text", session_prefix=token)
             # WebAgentTextEnv creates a random session in __init__.
             self.shared.user_sessions.pop(env.session, None)
             env.reset(session=goal)
             self.sessions[token] = env, now, 0, goal
-            return {"token": token, "instruction": env.instruction_text.strip()}
-        token = message["token"]
+            return {"instruction": env.instruction_text.strip()}
         env, started, steps, goal = self.sessions[token]
         if message.get("close"):
             self.close(token)
@@ -75,6 +79,7 @@ class Handler(socketserver.StreamRequestHandler):
 def main():
     from web_agent_site.envs.web_agent_text_env import WebAgentTextEnv
 
+    random.seed(233)  # upstream samples prices before shuffling goals
     shared = WebAgentTextEnv(observation_mode="text", human_goals=True).server
     shared.user_sessions.clear()
     root = ROOT
