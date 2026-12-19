@@ -41,3 +41,60 @@ jobs:
           grep -q ready /tmp/model.log
       - name: Check positive, negative and empty answers
         run: HERMIT_CHECK_SEARCH=1 WEB_JUDGE_MODEL=vllm/qwen3-4b python -m pytest --integration -s -q tests/core/test_web_benchmarks.py -k live_search
+  purchase:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap strace
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -e '.[test]'
+          echo /tmp/venv/bin >> "$GITHUB_PATH"
+          bwrap --ro-bind / / --unshare-user -- true
+      - run: |
+          python -m pytest -q tests/core/test_web_benchmarks.py tests/core/test_task.py tests/core/test_task_directory.py tests/core/test_backends.py::test_check_reports_models_and_train_refuses_a_missing_dialect tests/core/test_claude_subscription.py::test_check_says_what_is_wrong_with_the_cli_and_its_version tests/core/test_claude_subscription.py::test_the_check_reads_the_login_and_the_cli_the_sessions_use
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+      - name: WebShop
+        run: |
+          set -e
+          curl -fsSL https://codeload.github.com/princeton-nlp/WebShop/tar.gz/64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd | tar xz -C /tmp
+          mv /tmp/WebShop-* /tmp/WS
+          ROOT=$PWD
+          cd /tmp/WS
+          mkdir -p data
+          for f in items_human_ins.json items_shuffle_1000.json items_ins_v2_1000.json; do
+            curl --retry 3 -fsSL "https://huggingface.co/datasets/d3LLM/webshop_catalog/resolve/main/$f" -o data/$f
+          done
+          du -h data/*
+          python -m venv /tmp/ws
+          source /tmp/ws/bin/activate
+          pip install -q --upgrade pip 'setuptools<70' wheel
+          pip install -q 'torch==1.13.1+cpu' --index-url https://download.pytorch.org/whl/cpu
+          pip install -q 'flask==2.1.2' 'werkzeug<3' 'numpy==1.23.5' gym==0.24.0 spacy==3.7.5 'setuptools<70' 'pyjnius==1.6.1' 'transformers==4.30.2' scipy faiss-cpu==1.7.4 rank_bm25 thefuzz cleantext rich tqdm beautifulsoup4 selenium==4.2.0 scikit-learn pandas sentencepiece onnxruntime
+          pip install -q --no-deps pyserini==0.17.0
+          pip install -q https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+          cd search_engine
+          mkdir -p resources{,_100,_1k,_100k}
+          python convert_product_file_format.py
+          python -m pyserini.index.lucene --collection JsonCollection --input resources --index indexes --generator DefaultLuceneDocumentGenerator --threads 1 --storePositions --storeDocvectors --storeRaw
+          cd ..
+          PYTHONPATH=. python "$ROOT/linux_purchase.py" > /tmp/prep.log 2>&1
+          PYTHONPATH=. python -u "$ROOT/examples/web/shop_server.py" > /tmp/ws.log 2>&1 &
+          cd "$ROOT"
+          for n in {1..80}; do test -S examples/web/runtime/public/shop.sock && break; sleep 1; kill -0 $! || break; done
+          tail -20 /tmp/ws.log
+          wc -l examples/web/runtime/goals.csv
+          /tmp/venv/bin/python -m examples.web.prepare webshop examples/web/runtime/goals.csv --limit 1
+          WEBSHOP_CONTROL=/tmp/control.json /tmp/venv/bin/python -m pytest --integration -s -q tests/core/test_web_benchmarks.py -k live_webshop
