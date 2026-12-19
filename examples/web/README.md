@@ -21,9 +21,9 @@ hermit eval --config examples/web/deepsearchqa.yaml --adapter none data.test=dat
 ```
 
 These use Codex hosted web search and public network access. Answers stay in
-the task's private tests directory. The host judge accepts exact matches after trimming outer whitespace. For
-other nonempty responses it sends the question, reference
-and final response to the chosen Hermit chat backend. Only use an endpoint
+the task's private tests directory. The host judge accepts exact matches after
+trimming outer whitespace. For other nonempty responses it sends the reference
+and final response to the chosen Hermit chat backend for equivalence checking. Only use an endpoint
 authorized for those data. Judge usage is separate from the actor's usage.
 The shared binary judge requires a complete match including every item in a set.
 Malformed verdicts raise judge errors. This is a Hermit baseline, without the
