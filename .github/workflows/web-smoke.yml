@@ -1,0 +1,42 @@
+name: Linux web smoke
+on:
+  push:
+    branches: [codex/web-linux-check]
+permissions:
+  contents: read
+  models: read
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap strace
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -e '.[test]'
+          echo /tmp/venv/bin >> "$GITHUB_PATH"
+          bwrap --ro-bind / / --unshare-user -- true
+      - run: |
+          python -m pytest -q tests/core/test_web_benchmarks.py tests/core/test_task.py tests/core/test_task_directory.py tests/core/test_backends.py::test_check_reports_models_and_train_refuses_a_missing_dialect tests/core/test_claude_subscription.py::test_check_says_what_is_wrong_with_the_cli_and_its_version tests/core/test_claude_subscription.py::test_the_check_reads_the_login_and_the_cli_the_sessions_use
+      - if: always()
+        run: |
+          curl --retry 2 -fsSL https://openaipublic.blob.core.windows.net/simple-evals/browse_comp_test_set.csv -o /tmp/b.csv
+          python -m examples.web.prepare browsecomp /tmp/b.csv
+          curl --retry 2 -fsSL https://huggingface.co/datasets/google/deepsearchqa/resolve/main/DSQA-full.csv -o /tmp/d.csv
+          python -m examples.web.prepare deepsearchqa /tmp/d.csv
+      - if: always()
+        env:
+          MODEL_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $MODEL_TOKEN" -H "Content-Type: application/json" -d '{"model":"openai/gpt-4o-mini","messages":[{"role":"user","content":"Answer YES"}]}' https://models.github.ai/inference/chat/completions | jq -e '.choices[0].message.content'
+      - if: always()
+        run: |
+          pip install -q gdown
+          for id in 1EgHdxQ_YxqIQlvvq5iKlCrkEKR6-j0Ib 1IduG0xl544V_A_jv3tHXC0kyFi7PnyBu 14Kb5SPBk_jfdLZ_CDBNitW98QLDlKR5O; do gdown -q "https://drive.google.com/uc?id=$id" || true; done
+          ls -lh *.json
