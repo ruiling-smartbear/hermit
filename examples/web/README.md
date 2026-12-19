@@ -76,3 +76,28 @@ uses a 120-second HTTP timeout with no retries. The host judges run outside
 the task verifier sandbox, so task.toml's verifier timeout does not enforce a
 wall-clock limit on them. WebShop socket requests time out after 60 seconds.
 Never commit data, runtime state, credentials or runs.
+
+## Check scoring independently of the agent
+
+After preparation, run the controls from the Hermit root. The search check sends
+each first task's reference, a deliberately wrong answer and a blank to the
+host judge. The first two call the configured model. The expected scores are
+1, 0 and 0, with different feedback for a rejection and an empty response.
+
+```sh
+HERMIT_CHECK_SEARCH=1 python -m pytest --integration -qs tests/core/test_web_benchmarks.py -k live_search
+```
+
+With WebShop running, provide a private JSON file outside the checkout containing
+a known full-credit purchase for the same catalogue. Use a zero-based `goal`
+and an `actions` array, for example
+`{"goal": 0, "actions": ["search[keywords]", "click[asin]", "click[option]", "click[buy now]"]}`.
+Replace placeholders with the target product and its required options.
+The test replays the actions through the client and requires the simulator to
+finish on checkout and the judge to return 1.
+
+```sh
+WEBSHOP_CONTROL=/path/to/control.json python -m pytest --integration -qs tests/core/test_web_benchmarks.py -k live_webshop
+```
+
+Keep these checks separate from agent scores. Never publish the control file or reference answers.

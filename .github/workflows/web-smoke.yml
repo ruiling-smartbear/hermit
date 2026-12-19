@@ -40,7 +40,7 @@ jobs:
           tail -10 /tmp/model.log|cut -c1-180
           grep -q ready /tmp/model.log
       - name: Check positive, negative and empty answers
-        run: HERMIT_CHECK_SEARCH=1 WEB_JUDGE_MODEL=vllm/qwen python -m pytest -s -q tests/core/test_web_benchmarks.py -k live_search
+        run: HERMIT_CHECK_SEARCH=1 WEB_JUDGE_MODEL=vllm/qwen python -m pytest --integration -s -q tests/core/test_web_benchmarks.py -k live_search
   purchase:
     runs-on: ubuntu-22.04
     timeout-minutes: 25
@@ -97,4 +97,4 @@ jobs:
           tail -20 /tmp/ws.log
           wc -l examples/web/runtime/goals.csv
           /tmp/venv/bin/python -m examples.web.prepare webshop examples/web/runtime/goals.csv --limit 1
-          WEBSHOP_CONTROL=/tmp/control.json /tmp/venv/bin/python -m pytest -s -q tests/core/test_web_benchmarks.py -k live_webshop
+          WEBSHOP_CONTROL=/tmp/control.json /tmp/venv/bin/python -m pytest --integration -s -q tests/core/test_web_benchmarks.py -k live_webshop

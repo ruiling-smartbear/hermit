@@ -1,6 +1,7 @@
 """Web task preparation, grading and workspace hooks with a fake model and in-memory WebShop.
 
 Hermit reads real task directories. The socket test uses a real local server, without Java or a catalogue.
+Opt-in integration tests exercise the configured search judge and the upstream WebShop simulator.
 """
 import base64
 import csv
@@ -66,13 +67,22 @@ def test_search_answers_reach_only_the_host_judge(tmp_path, monkeypatch, name):
     monkeypatch.setenv("OPENAI_API_KEY", "dummy")
 
     def chat(self, messages, **kwargs):
-        assert json.loads(messages[-1]["content"])["reference"] == "Alpha, Beta"
-        return {"content": "YES"}, None
+        data = json.loads(messages[-1]["content"])
+        assert data["reference"] == "Alpha, Beta"
+        exact = set(data["candidate"].split(", ")) == set(data["reference"].split(", "))
+        return {"content": "YES" if exact else "NO"}, None
 
     monkeypatch.setattr(search_judge.ChatClient, "chat", chat)
-    record = run_one(task, None, lambda given, adapter: RunOutput(output="Beta, Alpha"), search_judge.score)
-    assert record["judge"]["score"] == 1, record
-    assert "Alpha" not in record["judge"]["feedback"]
+    for answer, score, feedback in [
+        ("Beta, Alpha", 1, "correct"),
+        ("Gamma", 0, "incorrect"),
+        ("Alpha", 0, "incorrect"),
+        ("Alpha, Beta, Gamma", 0, "incorrect"),
+        ("  ", 0, "no answer"),
+    ]:
+        record = run_one(task, None, lambda given, adapter: RunOutput(output=answer), search_judge.score)
+        assert record["status"] == "ok"
+        assert (record["judge"]["score"], record["judge"]["feedback"]) == (score, feedback)
     monkeypatch.setattr(search_judge.ChatClient, "chat", lambda *a, **kw: ({"content": "maybe"}, None))
     with pytest.raises(ValueError, match="invalid verdict"):
         search_judge.score(task.row(), RunOutput(output="a guess"))
@@ -181,6 +191,7 @@ def test_webshop_ends_at_the_action_limit_without_a_purchase(tmp_path):
     assert not shared.user_sessions
 
 
+@pytest.mark.integration
 @pytest.mark.skipif(os.getenv("HERMIT_CHECK_SEARCH") != "1", reason="requires prepared tasks and a live judge")
 @pytest.mark.parametrize("name", ["browsecomp", "deepsearchqa"])
 def test_live_search_judge_accepts_reference_and_rejects_wrong_answer(name):
@@ -199,21 +210,29 @@ def test_live_search_judge_accepts_reference_and_rejects_wrong_answer(name):
         assert (result["score"], result["feedback"]) == (expected, feedback)
 
 
+@pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("WEBSHOP_CONTROL"), reason="requires a live simulator and a known purchase")
 def test_live_webshop_checkout_receives_full_credit(tmp_path):
     """Replay a private known-good action sequence through the workspace hook, client and host judge."""
     control = json.loads(Path(os.environ["WEBSHOP_CONTROL"]).read_text())
     config = Config.load(WEB / "webshop.yaml")
-    task = Benchmark.from_config(config).tasks[f'webshop-{control["goal"]:04d}']
-    prepare_workspace = load_callable(config["agent"]["params"]["prepare"], WEB)
-    mount, = prepare_workspace(task.given(), tmp_path)
-    (tmp_path / mount["at"]).symlink_to(mount["source"])
+    # Load only this goal so the control issues no unused tickets for other tasks.
+    directory = config.path(config["data"]["tasks"]) / f'webshop-{int(control["goal"]):04d}'
+    view = load_callable(config["data"]["view"], WEB)
+    task, = Benchmark.load(directory, view=view).tasks.values()
     actions = control["actions"]
-    assert actions[0].startswith("search[") and actions[-1] == "click[buy now]"
-    for i, action in enumerate(actions):
-        step = subprocess.run([sys.executable, "shop.py", action], cwd=tmp_path, capture_output=True)
-        assert step.returncode == 0, f"WebShop client failed at step {i}"
-        assert bool(json.loads(step.stdout).get("done")) == (i == len(actions) - 1)
-    result = judge_for(config, None)(task.row(), RunOutput(output=""))
+    if not actions or not actions[0].startswith("search[") or actions[-1] != "click[buy now]":
+        pytest.fail("Expected a search through checkout", pytrace=False)
+    prepare_workspace = load_callable(config["agent"]["params"]["prepare"], WEB)
+    judge = judge_for(config, None)
+    mount, = prepare_workspace(task.given(), tmp_path)
+    try:
+        (tmp_path / mount["at"]).symlink_to(mount["source"])
+        for i, action in enumerate(actions):
+            step = subprocess.run([sys.executable, "shop.py", action], cwd=tmp_path, capture_output=True)
+            if step.returncode or bool(json.loads(step.stdout).get("done")) != (i == len(actions) - 1):
+                pytest.fail(f"Unexpected WebShop result at step {i}", pytrace=False)
+    finally:
+        result = judge(task.row(), RunOutput(output=""))
     print("webshop checkout", result["score"])
     assert result["score"] == 1
