@@ -6,6 +6,7 @@ import base64
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import socketserver
@@ -18,6 +19,7 @@ import pytest
 
 from examples.web import prepare, search_judge, shop_server
 from hermit.config import Config
+from hermit.isolate import judge_for
 from hermit.task import Benchmark
 from hermit.common import RunOutput, load_callable
 from hermit.trainer.rollout import run_one
@@ -177,3 +179,41 @@ def test_webshop_ends_at_the_action_limit_without_a_purchase(tmp_path):
         assert bool(response.get("done")) == (i == 99)
     assert json.loads((tmp_path / "results" / token).read_text()) == {"goal": 0, "score": 0}
     assert not shared.user_sessions
+
+
+@pytest.mark.skipif(os.getenv("HERMIT_CHECK_SEARCH") != "1", reason="requires prepared tasks and a live judge")
+@pytest.mark.parametrize("name", ["browsecomp", "deepsearchqa"])
+def test_live_search_judge_accepts_reference_and_rejects_wrong_answer(name):
+    """Score known inputs directly on the host. Never put a reference in an actor's task or logs."""
+    config = Config.load(WEB / f"{name}.yaml", [f"data.test=data/{name}/smoke.txt"])
+    task, = Benchmark.from_config(config).split("test")
+    judge = judge_for(config, None)
+    reference = json.loads((Path(task.private["tests"]) / "answer.json").read_text())
+    for case, answer, expected, feedback in (
+        ("reference", reference, 1, "correct"),
+        ("wrong", "The answer is a purple flying elephant.", 0, "incorrect"),
+        ("blank", "  ", 0, "no answer"),
+    ):
+        result = judge(task.row(), RunOutput(output=answer))
+        print(name, case, result["score"], result["feedback"])
+        assert (result["score"], result["feedback"]) == (expected, feedback)
+
+
+@pytest.mark.skipif(not os.getenv("WEBSHOP_CONTROL"), reason="requires a live simulator and a known purchase")
+def test_live_webshop_checkout_receives_full_credit(tmp_path):
+    """Replay a private known-good action sequence through the workspace hook, client and host judge."""
+    control = json.loads(Path(os.environ["WEBSHOP_CONTROL"]).read_text())
+    config = Config.load(WEB / "webshop.yaml")
+    task = Benchmark.from_config(config).tasks[f'webshop-{control["goal"]:04d}']
+    prepare_workspace = load_callable(config["agent"]["params"]["prepare"], WEB)
+    mount, = prepare_workspace(task.given(), tmp_path)
+    (tmp_path / mount["at"]).symlink_to(mount["source"])
+    actions = control["actions"]
+    assert actions[0].startswith("search[") and actions[-1] == "click[buy now]"
+    for i, action in enumerate(actions):
+        step = subprocess.run([sys.executable, "shop.py", action], cwd=tmp_path, capture_output=True)
+        assert step.returncode == 0, f"WebShop client failed at step {i}"
+        assert bool(json.loads(step.stdout).get("done")) == (i == len(actions) - 1)
+    result = judge_for(config, None)(task.row(), RunOutput(output=""))
+    print("webshop checkout", result["score"])
+    assert result["score"] == 1
