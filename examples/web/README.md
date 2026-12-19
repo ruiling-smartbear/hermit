@@ -21,7 +21,8 @@ hermit eval --config examples/web/deepsearchqa.yaml --adapter none data.test=dat
 ```
 
 These use Codex hosted web search and public network access. Answers stay in
-the task's private tests directory. The host judge sends the question, reference
+the task's private tests directory. The host judge accepts exact matches after trimming outer whitespace. For
+other nonempty responses it sends the question, reference
 and final response to the chosen Hermit chat backend. Only use an endpoint
 authorized for those data. Judge usage is separate from the actor's usage.
 The shared binary judge requires a complete match including every item in a set.
@@ -80,9 +81,10 @@ Never commit data, runtime state, credentials or runs.
 ## Check scoring independently of the agent
 
 After preparation, run the controls from the Hermit root. The search check sends
-each first task's reference, a deliberately wrong answer and a blank to the
-host judge. The first two call the configured model. The expected scores are
-1, 0 and 0, with different feedback for a rejection and an empty response.
+each first task's reference, a deliberately wrong answer, the reference
+wrapped in a sentence and a blank to the host judge. The expected scores are
+1, 0, 1 and 0. The middle two call the configured model. A rejection and
+an empty answer produce different feedback.
 
 ```sh
 HERMIT_CHECK_SEARCH=1 python -m pytest --integration -qs tests/core/test_web_benchmarks.py -k live_search

@@ -63,6 +63,10 @@ def test_search_answers_reach_only_the_host_judge(tmp_path, monkeypatch, name):
     assert task.public["instruction"] == "Which cities?"
     assert task.public["network"]["agent"] == "public"
     assert "Alpha" not in json.dumps(task.given())
+    monkeypatch.delenv("WEB_JUDGE_MODEL", raising=False)
+    exact = search_judge.score(task.row(), RunOutput(output="  Alpha, Beta\n"))
+    assert exact == {"score": 1.0, "feedback": "correct"}
+
     monkeypatch.setenv("WEB_JUDGE_MODEL", "openai/gpt-4o-mini")
     monkeypatch.setenv("OPENAI_API_KEY", "dummy")
 
@@ -200,14 +204,18 @@ def test_live_search_judge_accepts_reference_and_rejects_wrong_answer(name):
     task, = Benchmark.from_config(config).split("test")
     judge = judge_for(config, None)
     reference = json.loads((Path(task.private["tests"]) / "answer.json").read_text())
+    failures = []
     for case, answer, expected, feedback in (
         ("reference", reference, 1, "correct"),
         ("wrong", "The answer is a purple flying elephant.", 0, "incorrect"),
+        ("wrapped", f"The final answer is {reference}", 1, "correct"),
         ("blank", "  ", 0, "no answer"),
     ):
         result = judge(task.row(), RunOutput(output=answer))
         print(name, case, result["score"], result["feedback"])
-        assert (result["score"], result["feedback"]) == (expected, feedback)
+        if (result["score"], result["feedback"]) != (expected, feedback):
+            failures.append(case)
+    assert not failures
 
 
 @pytest.mark.integration
