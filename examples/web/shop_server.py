@@ -29,6 +29,9 @@ class Shop:
         token = message["token"]
         if not re.fullmatch("[0-9a-f]{32}", token):
             raise ValueError("invalid session")
+        # A CLI retry can arrive after checkout but before the host grades it.
+        if (self.root / "results" / token).exists():
+            return {"done": True}
         if message.get("open"):
             if token in self.sessions:  # CLI retry, keep the same browser and action count
                 return {"instruction": self.sessions[token][0].instruction_text.strip()}

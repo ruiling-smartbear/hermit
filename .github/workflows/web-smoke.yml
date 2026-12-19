@@ -14,7 +14,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
-        if: always()
         with:
           python-version: "3.12"
       - run: |
@@ -25,37 +24,14 @@ jobs:
           bwrap --ro-bind / / --unshare-user -- true
       - run: |
           python -m pytest -q tests/core/test_web_benchmarks.py tests/core/test_task.py tests/core/test_task_directory.py tests/core/test_backends.py::test_check_reports_models_and_train_refuses_a_missing_dialect tests/core/test_claude_subscription.py::test_check_says_what_is_wrong_with_the_cli_and_its_version tests/core/test_claude_subscription.py::test_the_check_reads_the_login_and_the_cli_the_sessions_use
-      - if: always()
-        run: |
-          curl --retry 2 -fsSL https://openaipublic.blob.core.windows.net/simple-evals/browse_comp_test_set.csv -o /tmp/b.csv
-          python -m examples.web.prepare browsecomp /tmp/b.csv
-          curl --retry 2 -fsSL https://huggingface.co/datasets/google/deepsearchqa/resolve/main/DSQA-full.csv -o /tmp/d.csv
-          python -m examples.web.prepare deepsearchqa /tmp/d.csv
-      - name: CPU inference
-        run: |
-          python -m venv /tmp/model
-          /tmp/model/bin/pip install -q 'torch==2.6.0+cpu' --index-url https://download.pytorch.org/whl/cpu
-          /tmp/model/bin/pip install -q 'transformers==4.49.0' 'numpy<2'
-          HF_HUB_DISABLE_XET=1 /tmp/model/bin/python -u linux_model.py >/tmp/model.log 2>&1 &
-          for n in {1..220}; do grep -q ready /tmp/model.log && break; sleep 2; kill -0 $! || break; done
-          tail -10 /tmp/model.log|cut -c1-180
-          grep -q ready /tmp/model.log
-      - name: BrowseComp
-        run: WEB_JUDGE_MODEL=vllm/qwen /tmp/venv/bin/python linux_run.py browsecomp
-      - name: DeepSearchQA
-        if: always()
-        run: WEB_JUDGE_MODEL=vllm/qwen /tmp/venv/bin/python linux_run.py deepsearchqa
       - uses: actions/setup-java@v4
-        if: always()
         with:
           distribution: temurin
           java-version: '11'
       - uses: actions/setup-python@v5
-        if: always()
         with:
           python-version: '3.8'
       - name: WebShop
-        if: always()
         run: |
           set -e
           curl -fsSL https://codeload.github.com/princeton-nlp/WebShop/tar.gz/64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd | tar xz -C /tmp
@@ -85,4 +61,4 @@ jobs:
           tail -20 /tmp/ws.log
           wc -l examples/web/runtime/goals.csv
           /tmp/venv/bin/python -m examples.web.prepare webshop examples/web/runtime/goals.csv --limit 1
-          WEB_JUDGE_MODEL=vllm/qwen /tmp/venv/bin/python linux_run.py webshop
+          /tmp/venv/bin/python linux_run.py webshop

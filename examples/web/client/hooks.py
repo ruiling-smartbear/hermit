@@ -10,7 +10,7 @@ ROOT = HERE.parent / "runtime"
 
 def prepare(task, work):
     session = request(ROOT / "public/shop.sock", token=task["session"], open=True)
-    if session["instruction"] != task["instruction"]:
+    if not session.get("done") and session["instruction"] != task["instruction"]:
         request(ROOT / "public/shop.sock", token=task["session"], close=True)
         raise ValueError("WebShop goal changed, rebuild tasks with this catalogue")
     (work / ".session").write_text(task["session"])

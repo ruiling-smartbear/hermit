@@ -3,7 +3,7 @@ from pathlib import Path
 name=sys.argv[1]
 root=Path('examples/web')
 c=yaml.safe_load((root/(name+'.yaml')).read_text())
-c['agent']=dict(name='../../linux_agent.py:run',params=dict(model='vllm/qwen'),timeout_min=12)
+c['agent']=dict(name='../../linux_agent.py:run',params={},timeout_min=12)
 c['data']['test']=f'data/{name}/smoke.txt'
 c['environment']['read'].append('../../linux_agent.py')
 config=root/(name+'.smoke.yaml')

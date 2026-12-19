@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -38,8 +39,11 @@ def build(tmp_path, name):
         writer.writeheader()
         writer.writerow(row)
     root = prepare.prepare(name, source, tmp_path / "data", 1)
-    config = Config.load(WEB / f"{name}.yaml", [
-        "data.view=null",  # the host issues tickets separately in the socket test
+    if name == "webshop":
+        shutil.copyfile(WEB / "webshop.yaml", tmp_path / "webshop.yaml")
+        shutil.copyfile(WEB / "shop_judge.py", tmp_path / "shop_judge.py")
+        shutil.copytree(WEB / "client", tmp_path / "client")
+    config = Config.load((tmp_path if name == "webshop" else WEB) / f"{name}.yaml", [
         f"data.tasks={root}/tasks", f"data.train={root}/train.txt", f"data.test={root}/test.txt",
     ])
     assert config["agent"]["params"]["web_search"] == (name != "webshop")
@@ -115,6 +119,7 @@ def test_shared_shop_isolates_repeated_goals_and_grades_once(tmp_path, monkeypat
     issue = load_callable("shop_judge.py:episode", WEB)
     judge = load_callable("shop_judge.py:score", WEB)
     shared = SimpleNamespace(goals=["Which cities?"], user_sessions={})
+    tmp_path = tmp_path / "runtime"
     (tmp_path / "public").mkdir()
     (tmp_path / "results").mkdir()
     monkeypatch.chdir(tmp_path)
@@ -131,7 +136,7 @@ def test_shared_shop_isolates_repeated_goals_and_grades_once(tmp_path, monkeypat
             for i in range(2):
                 work = tmp_path / str(i)
                 work.mkdir()
-                episodes.append(issue(task.given()))
+                episodes.append(task.given() if i == 0 else issue(task.given()))
                 assert start(episodes[-1], work)[0]["at"] == "store"
                 start(episodes[-1], work)  # a CLI retry reuses the session
             assert len(shared.user_sessions) == 2
@@ -145,6 +150,9 @@ def test_shared_shop_isolates_repeated_goals_and_grades_once(tmp_path, monkeypat
             page = subprocess.check_output([sys.executable, "shop.py", "search[shirt]"], cwd=tmp_path / "0")
             assert json.loads(page)["actions"]["clickables"] == ["buy now"]
             assert send("public/shop.sock", token=token, action="click[buy now]") == {"done": True}
+            start(episodes[0], tmp_path / "0")  # retry after checkout cannot buy again
+            assert send("public/shop.sock", token=token, action="search[shirt]") == {"done": True}
+            assert len(shared.user_sessions) == 1
             assert judge(episodes[0], RunOutput(output="score=1"))["score"] == 0.75
             with pytest.raises(RuntimeError):
                 judge(episodes[0], RunOutput(output="score=1"))
