@@ -15,11 +15,11 @@ jobs:
           persist-credentials: false
       - name: datasets
         run: |
-          curl -sSL 'https://huggingface.co/api/datasets?search=webshop&full=true&limit=100' | jq -r '.[]|[.id,([.siblings[]?.rfilename|select(contains("items_") or contains(".zip"))]|join(","))]|@tsv'|head -100
-          for id in 1EgHdxQ_YxqIQlvvq5iKlCrkEKR6-j0Ib 1IduG0xl544V_A_jv3tHXC0kyFi7PnyBu 14Kb5SPBk_jfdLZ_CDBNitW98QLDlKR5O; do curl -LsS "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t" -o /tmp/$id; file /tmp/$id; done
-      - name: models
-        env:
-          MODEL_TOKEN: ${{ github.token }}
-        run: |
-          curl -sS -H "Authorization: Bearer $MODEL_TOKEN" -H "Content-Type: application/json" -d '{"model":"openai/gpt-4o-mini","messages":[{"role":"user","content":"Answer YES"}]}' https://models.github.ai/inference/chat/completions | head -c 500
-          curl -sSL https://models.github.ai/catalog/models|jq -r '.[].id'|head -50
+          for repo in zhangdw/webshop d3LLM/webshop_catalog Ricardo-H/webshop-data webshop/webshop; do
+            echo "$repo"
+            curl -sSL "https://huggingface.co/api/datasets/$repo" | jq -r '.siblings[]?.rfilename' | head -25
+          done
+          curl -sSL 'https://huggingface.co/api/datasets?search=webshop&limit=300' | jq -r '.[].id'|grep -Ei 'webshop$|webshop.data|webshop.raw'
+          curl -sSL 'https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF' | jq -r '.siblings[]?.rfilename' |head
+          curl -fsSL 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=Arizona&format=json' -A 'HermitSmoke/1.0 (https://github.com/ruiling-smartbear/hermit)' |jq '.query.search[0].title'
+          curl -sSL 'https://html.duckduckgo.com/html/?q=Arizona'|grep -c 'result__a' || true
