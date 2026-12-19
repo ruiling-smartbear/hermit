@@ -30,10 +30,14 @@ official BrowseComp confidence metric or DeepSearchQA partial-credit metrics.
 
 ## WebShop
 
-Follow [Princeton WebShop](https://github.com/princeton-nlp/WebShop)'s full
-data and search index setup with Python 3.8 and Java. Run the service as a
+Use [Princeton WebShop](https://github.com/princeton-nlp/WebShop/tree/64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd)
+with Python 3.8, Java 11 and the spaCy model `en_core_web_sm`. For the full
+catalogue, set DEFAULT_FILE_PATH and DEFAULT_ATTR_PATH in web_agent_site/utils.py
+to items_shuffle.json and items_ins_v2.json before building search_engine/indexes.
+For a smoke test, use the upstream 1,000-product defaults with the corresponding
+index and pass `--limit 1` during preparation. Run the service as a
 dedicated unprivileged user with no secrets, under the same UID as Hermit.
-The service is trusted simulator code outside the worker. It loads one full
+The service is trusted simulator code outside the worker. It loads one
 catalogue and Lucene index for the run. In a separate terminal with that
 environment activated, run from the WebShop repository.
 
@@ -56,7 +60,10 @@ serializes requests and uses one browser per random session. Each session ends
 at the first purchase or 100 actions. The judge consumes the matching simulator
 reward once. An unfinished episode earns zero. Abandoned sessions expire after
 20 minutes on the next request. Stop the server with Ctrl-C after evaluation.
-Use one trusted run per service. Any client with socket access can start sessions.
+The host's `data.view` issues a random single-use session ID for each rollout.
+The worker receives only its own ID and cannot issue tickets. CLI retries resume
+the same action budget. Keep eval.repeats at 1 and use a fresh eval invocation
+to repeat. Remove runtime/ after stopping the server to discard unused tickets.
 
 ## Evaluation scope
 
