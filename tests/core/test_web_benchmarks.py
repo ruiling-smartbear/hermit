@@ -102,8 +102,9 @@ class Browser:
 
     def reset(self, session):
         self.session = self.prefix + str(session)
-        self.instruction_text = self.server.goals[session]
-        self.server.user_sessions[self.session] = {}
+        instruction = self.server.goals[session]
+        self.instruction_text = "Instruction: " + instruction
+        self.server.user_sessions[self.session] = {"goal": {"instruction_text": instruction}}
 
     def step(self, action):
         return "page", 0.75, action == "click[buy now]", None

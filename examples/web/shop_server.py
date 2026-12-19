@@ -21,6 +21,12 @@ class Shop:
         env, _, _, _ = self.sessions.pop(token)
         self.shared.user_sessions.pop(env.session, None)
 
+    def instruction(self, token):
+        # The rendered h4 includes an "Instruction:" label. Check the assigned goal itself.
+        env = self.sessions[token][0]
+        goal = self.shared.user_sessions[env.session]["goal"]
+        return {"instruction": goal["instruction_text"].strip()}
+
     def handle(self, message):
         now = time.monotonic()
         for key, (_, started, _, _) in list(self.sessions.items()):
@@ -34,7 +40,7 @@ class Shop:
             return {"done": True}
         if message.get("open"):
             if token in self.sessions:  # CLI retry, keep the same browser and action count
-                return {"instruction": self.sessions[token][0].instruction_text.strip()}
+                return self.instruction(token)
             ticket = self.root / "tickets" / token
             goal = int(ticket.read_text())
             if len(self.sessions) >= 64:
@@ -45,7 +51,7 @@ class Shop:
             self.shared.user_sessions.pop(env.session, None)
             env.reset(session=goal)
             self.sessions[token] = env, now, 0, goal
-            return {"instruction": env.instruction_text.strip()}
+            return self.instruction(token)
         env, started, steps, goal = self.sessions[token]
         if message.get("close"):
             self.close(token)
